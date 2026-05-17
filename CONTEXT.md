@@ -28,9 +28,6 @@ A trip-specific plan that references a Resource and places it within a Trip. The
 - A spanning event has `ends_at` (e.g. hotel stay, car rental) — relevant every day within the span, not just on the start day
 - Generic shape for v1: no enforced types (accommodation, flight, etc.) — type-specific fields deferred
 
-### Recommendation
-When a Trip covers a location (e.g. Tokyo), the system surfaces Resources tagged with that location as candidates. The user explicitly accepts or rejects each recommendation — Resources are never automatically added to a Trip.
-
 ---
 
 ## Capture Flow (Mobile)
@@ -56,3 +53,51 @@ Maximum 2 taps to complete the capture flow with assignment. Never launches the 
 ## Location Storage
 
 Flat denormalized columns: `country_code`, `country`, `region`, `city`, `address`, plus `lat`/`lng` and a PostGIS `geom GEOMETRY(Point, 4326)` column with GIST index for proximity queries. City-level tags match all precisely-tagged Resources within that city via resolved hierarchy.
+
+---
+
+## Architecture
+
+### Monorepo Structure (Turborepo + pnpm)
+
+```
+trip-planner/
+├── packages/
+│   ├── core/        # @trip/core — TypeScript types, Zod schemas, pure business logic
+│   └── hooks/       # @trip/hooks — TanStack Query hooks shared across web and mobile
+├── apps/
+│   ├── api/         # Node.js + tRPC backend
+│   ├── web/         # Next.js desktop planning view
+│   └── mobile/      # React Native + Expo (iOS-first, Android later)
+```
+
+### Platform Decisions
+
+| Platform | Technology | Notes |
+|---|---|---|
+| Backend API | Node.js + tRPC | Deployed on Supabase Edge Functions or separate host |
+| Database | PostgreSQL + PostGIS | Supabase (free tier during development) |
+| Auth | Supabase Auth | Google + Apple + email magic link; no passwords |
+| File storage | Supabase Storage | Thumbnails, user-uploaded images |
+| Web frontend | Next.js | Desktop planning view; deployed on Vercel (free) |
+| Mobile | React Native + Expo (bare workflow) | iOS share extension requires native Swift (~150 lines) |
+
+### What Lives in `packages/core`
+
+- TypeScript types: `Trip`, `Resource`, `ItineraryItem`, `Location`, `Suggestion`
+- Zod validation schemas (shared between API, web, and mobile)
+- Pure business logic: `isActiveOnDate()`, `matchesCity()`, `rankSuggestions()`, `validateDateRange()`
+
+### What Lives in `packages/hooks`
+
+- TanStack Query hooks: `useTrip()`, `useResources()`, `useSuggestions()`, `useItinerary()`
+- These work identically in Next.js (web) and React Native (mobile)
+
+### Deferred Decisions
+
+- **Coolify + Hetzner** as a cheaper self-hosted alternative to Supabase — revisit when the app has real users and the $25/month Supabase Pro tier becomes the upgrade path
+- **Collaboration / trip invites** — post-v1; Trip has an `owner_id` field from day one to make this non-breaking
+- **Push notifications** — post-v1
+- **Journal entries** — post-v1
+- **Typed Itinerary Item subtypes** (Accommodation, Flight, etc.) — post-v1
+- **Android** — after iOS ships
